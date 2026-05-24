@@ -1,0 +1,56 @@
+name: Build IPA Unsigned
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Preparar dependências
+        run: |
+          set -e
+          python3 - <<'PYDEPS'
+          import configparser, os, shutil, subprocess
+          cfg = configparser.ConfigParser()
+          cfg.read('.gitmodules')
+          for sec in cfg.sections():
+              path = cfg[sec].get('path')
+              url = cfg[sec].get('url')
+              branch = cfg[sec].get('branch', fallback=None)
+              if not path or not url:
+                  continue
+              if os.path.isdir(os.path.join(path, '.git')) and any(os.scandir(path)):
+                  print('OK', path)
+                  continue
+              print('CLONANDO', path)
+              shutil.rmtree(path, ignore_errors=True)
+              os.makedirs(os.path.dirname(path), exist_ok=True)
+              cmd = ['git', 'clone', '--depth', '1']
+              if branch:
+                  cmd += ['--branch', branch]
+              cmd += [url, path]
+              subprocess.check_call(cmd)
+          PYDEPS
+
+      - name: Build unsigned IPA
+        run: |
+          set -e
+          xcodebuild -list -project AltStore.xcodeproj
+          xcodebuild             -project AltStore.xcodeproj             -scheme SideStore             -configuration Release             -sdk iphoneos             -derivedDataPath build/DerivedData             CODE_SIGNING_ALLOWED=NO             CODE_SIGNING_REQUIRED=NO             CODE_SIGN_IDENTITY=""             DEVELOPMENT_TEAM=""             clean build
+          APP=$(find build/DerivedData -path "*/Build/Products/Release-iphoneos/*.app" -maxdepth 8 | head -n 1)
+          test -n "$APP"
+          rm -rf Payload unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          /usr/bin/zip -qry unsigned.ipa Payload
+          unzip -l unsigned.ipa | grep -E "Payload/.+\.app/Info.plist"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-ipa
+          path: unsigned.ipa

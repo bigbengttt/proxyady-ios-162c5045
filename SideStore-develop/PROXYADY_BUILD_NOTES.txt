@@ -1,0 +1,1 @@
+V5 revisado: mantém apenas scheme SideStore ativo, clona dependências antes do build e usa workflow build-ipa.yml sem assinatura.
